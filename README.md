@@ -36,6 +36,10 @@ Different commits show different implementation strategies:
     *parallel iterator* API that makes our code much simpler.  It looks
     a lot like Rust code that uses plain old iterators.
 
+*   [Branch `rayon_updated`](https://github.com/Zhiming-WU/mandelbrot/tree/rayon_updated)
+    update `rayon` branch by implementing minimal `Complex` type and removing
+    the dependence to `num` crate.
+
 ## License
 
 The example code in this directory and its subdirectories is licensed under the
