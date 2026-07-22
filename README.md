@@ -49,6 +49,9 @@ Each of these versions appears on a different branch in this repository:
 *   [Branch `by_cudarc_with_pre_ptx`](https://github.com/Zhiming-WU/mandelbrot/tree/by_cudarc_with_pre_ptx)
     uses GPU based on cudarc to render the pixels, with the .cu file precompiled into .ptx file.
 
+*   [Branch `by_cuda_oxide`](https://github.com/Zhiming-WU/mandelbrot/tree/by_cuda_oxide)
+    uses GPU based on cuda-oxide to render the pixels.
+
 ## License
 
 The example code in this directory and its subdirectories is licensed under the
