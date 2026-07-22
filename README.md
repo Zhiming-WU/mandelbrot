@@ -39,6 +39,16 @@ Each of these versions appears on a different branch in this repository:
     code that uses plain old iterators. This is the final version shown in the
     Concurrency chapter.
 
+*   [Branch `rayon_updated`](https://github.com/Zhiming-WU/mandelbrot/tree/rayon_updated)
+    update `rayon` branch by implementing minimal `Complex` type and removing
+    the dependence to `num` crate.
+
+*   [Branch `by_cudarc`](https://github.com/Zhiming-WU/mandelbrot/tree/by_cudarc)
+    uses GPU based on cudarc to render the pixels, with .cu code embedded in .rs code.
+
+*   [Branch `by_cudarc_with_pre_ptx`](https://github.com/Zhiming-WU/mandelbrot/tree/by_cudarc_with_pre_ptx)
+    uses GPU based on cudarc to render the pixels, with the .cu file precompiled into .ptx file.
+
 ## License
 
 The example code in this directory and its subdirectories is licensed under the
