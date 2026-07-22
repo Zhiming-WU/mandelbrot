@@ -36,6 +36,9 @@ Different commits show different implementation strategies:
     *parallel iterator* API that makes our code much simpler.  It looks
     a lot like Rust code that uses plain old iterators.
 
+*   [Branch `by_cudarc`](https://github.com/Zhiming-WU/mandelbrot/tree/by_cudarc)
+    uses GPU based on cudarc to render the pixels, with .cu code embedded in .rs code.
+
 ## License
 
 The example code in this directory and its subdirectories is licensed under the
