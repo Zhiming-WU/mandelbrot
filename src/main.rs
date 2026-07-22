@@ -55,58 +55,63 @@ fn write_image(
 
 use std::env;
 
-use cudarc::driver::{CudaContext, LaunchConfig, PushKernelArg};
-use cudarc::nvrtc::compile_ptx;
+use cuda_core::{CudaContext, DeviceBuffer, LaunchConfig};
+use cuda_device::{DisjointSlice, cuda_module, kernel, thread};
 
-// 按一维映射(blockIdx等固有变量只有x有效)
-/* const MANDELBROT_KERNEL: &str = r#"
-extern "C" __global__ void mandelbrot(
-    float x0, float y0, float x1, float y1,
-    unsigned int width, unsigned int height, unsigned char max_iter,
-    unsigned char* output
-) {
-    unsigned int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    unsigned int total_pixels = width * height;
-    if (idx >= total_pixels) return;
-    unsigned int col = idx % width;
-    unsigned int row = idx / width;
-    /*unsigned int col = blockIdx.x * blockDim.x + threadIdx.x;
-    unsigned int row = blockIdx.y * blockDim.y + threadIdx.y;
-    if (col >= width || row >= height) return;*/
-    
-    float cx = x0 + (x1 - x0) * (float)col / (float)width;
-    float cy = y0 + (y1 - y0) * (float)row / (float)height;
-    
-    float zx = 0.0f, zy = 0.0f;
-    unsigned char iter = 0;
-    while (zx * zx + zy * zy < 4.0f && iter < max_iter) {
-        float zx2 = zx * zx;
-        float zy2 = zy * zy;
-        if ((zx2 + zy2) >= 4.0f) {
-            break;
+#[cuda_module]
+mod kernels {
+    use super::*;
+
+    #[kernel]
+    pub fn mandelbrot(
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        width: u32,
+        height: u32,
+        max_iter: u8,
+        mut out: DisjointSlice<u8>,
+    ) {
+        let idx = thread::index_1d();
+        let i = idx.get() as u32;
+
+        let total_pixels = width * height;
+        if i >= total_pixels {
+            return;
         }
-        zy = 2.0f * zx * zy + cy;
-        zx = zx2 - zy2 + cx;
-        iter++;
+
+        let col = i % width;
+        let row = i / width;
+
+        let c_re = x0 + (x1 - x0) * col as f32 / width as f32;
+        let c_im = y0 + (y1 - y0) * row as f32 / height as f32;
+
+        let mut z_re = 0.0f32;
+        let mut z_im = 0.0f32;
+        let mut z_re2 = 0.0f32;
+        let mut z_im2 = 0.0f32;
+        let mut iter = 0u8;
+
+        while z_re2 + z_im2 <= 4.0 && iter < max_iter {
+            z_im = 2.0f32 * z_re * z_im + c_im;
+            z_re = z_re2 - z_im2 + c_re;
+            z_re2 = z_re * z_re;
+            z_im2 = z_im * z_im;
+            iter += 1;
+        }
+
+        if let Some(out_elem) = out.get_mut(idx) {
+            *out_elem = max_iter - iter;
+        }
     }
-    output[row * width + col] = max_iter - iter;
 }
-"#;
 
 fn render_mandelbrot_by_cuda(
     bounds: (usize, usize),
     upper_left: (f32, f32),
     lower_right: (f32, f32),
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let ctx = CudaContext::new(0)?;
-    let stream = ctx.default_stream();
-    let ptx = compile_ptx(MANDELBROT_KERNEL)?;
-    let module = ctx.load_module(ptx)?;
-    let mandel_fn = module.load_function("mandelbrot")?;
-    let mut builder: cudarc::driver::LaunchArgs<'_> = stream.launch_builder(&mandel_fn);
-
-    let num_pixels = (bounds.0 * bounds.1) as usize;
-    let mut dev_output = stream.alloc_zeros::<u8>(num_pixels)?;
     let x0 = upper_left.0;
     let y0 = upper_left.1;
     let x1 = lower_right.0;
@@ -114,101 +119,31 @@ fn render_mandelbrot_by_cuda(
     let width = bounds.0 as u32;
     let height = bounds.1 as u32;
     let max_iter = 255u8;
-    builder.arg(&x0);
-    builder.arg(&y0);
-    builder.arg(&x1);
-    builder.arg(&y1);
-    builder.arg(&width);
-    builder.arg(&height);
-    builder.arg(&max_iter);
-    builder.arg(&mut dev_output);
 
-    let launch_config = LaunchConfig::for_num_elems(num_pixels as u32);
-    unsafe {
-        builder.launch(launch_config)?;
-    }
-    let host_output: Vec<u8> = stream.clone_dtoh(&dev_output)?;
-
-    Ok(host_output)
-}*/
-
-//按二维映射(blockIdx等固有变量x和y都有效)
-const MANDELBROT_KERNEL: &str = r#"
-extern "C" __global__ void mandelbrot(
-    float x0, float y0, float x1, float y1,
-    unsigned int width, unsigned int height, unsigned char max_iter,
-    unsigned char* output
-) {
-    unsigned int col = blockIdx.x * blockDim.x + threadIdx.x;
-    unsigned int row = blockIdx.y * blockDim.y + threadIdx.y;
-    if (col >= width || row >= height) return;
-    
-    float cx = x0 + (x1 - x0) * (float)col / (float)width;
-    float cy = y0 + (y1 - y0) * (float)row / (float)height;
-    
-    float zx = 0.0f, zy = 0.0f;
-    unsigned char iter = 0;
-    while (zx * zx + zy * zy < 4.0f && iter < max_iter) {
-        float zx2 = zx * zx;
-        float zy2 = zy * zy;
-        if ((zx2 + zy2) >= 4.0f) {
-            break;
-        }
-        zy = 2.0f * zx * zy + cy;
-        zx = zx2 - zy2 + cx;
-        iter++;
-    }
-    output[row * width + col] = max_iter - iter;
-}
-"#;
-
-fn render_mandelbrot_by_cuda(
-    bounds: (usize, usize),
-    upper_left: (f32, f32),
-    lower_right: (f32, f32),
-) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let ctx = CudaContext::new(0)?;
     let stream = ctx.default_stream();
-    let ptx = compile_ptx(MANDELBROT_KERNEL)?;
-    let module = ctx.load_module(ptx)?;
-    let mandel_fn = module.load_function("mandelbrot")?;
-    let mut builder: cudarc::driver::LaunchArgs<'_> = stream.launch_builder(&mandel_fn);
+    let module = kernels::load(&ctx)?;
 
     let num_pixels = (bounds.0 * bounds.1) as usize;
-    let mut dev_output = stream.alloc_zeros::<u8>(num_pixels)?;
-    let x0 = upper_left.0;
-    let y0 = upper_left.1;
-    let x1 = lower_right.0;
-    let y1 = lower_right.1;
-    let width = bounds.0 as u32;
-    let height = bounds.1 as u32;
-    let max_iter = 255u8;
-    builder.arg(&x0);
-    builder.arg(&y0);
-    builder.arg(&x1);
-    builder.arg(&y1);
-    builder.arg(&width);
-    builder.arg(&height);
-    builder.arg(&max_iter);
-    builder.arg(&mut dev_output);
-
-    let block_dim = (16, 16, 1);
-    let grid_dim = (
-        (width + 16 - 1) / 16,
-        (height + 16 - 1) / 16,
-        1,
-    );
-    let launch_config = LaunchConfig {
-        grid_dim,
-        block_dim,
-        shared_mem_bytes: 0,
-    };
+    let mut dev_out = unsafe { DeviceBuffer::<u8>::uninitialized_async(&stream, num_pixels) }?;
     unsafe {
-        builder.launch(launch_config)?;
-    }
-    let host_output: Vec<u8> = stream.clone_dtoh(&dev_output)?;
+        module.mandelbrot(
+            &stream,
+            LaunchConfig::for_num_elems(num_pixels as u32),
+            x0,
+            y0,
+            x1,
+            y1,
+            width,
+            height,
+            max_iter,
+            &mut dev_out,
+        )
+    }?;
 
-    Ok(host_output)
+    let host_out = dev_out.to_host_vec(&stream)?;
+
+    Ok(host_out)
 }
 
 fn main() {

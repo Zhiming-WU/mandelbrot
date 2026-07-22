@@ -5,5 +5,7 @@ authors = ["Jim Blandy <jimb@red-bean.com>"]
 edition = "2024"
 
 [dependencies]
-image = "0"
-cudarc = { version = "0.19.8", features = ["cuda-13020"] }
+cuda-core = { git = "https://github.com/NVlabs/cuda-oxide" }
+cuda-device = { git = "https://github.com/NVlabs/cuda-oxide" }
+cuda-host = { git = "https://github.com/NVlabs/cuda-oxide" }
+image = "0.13.0"
